@@ -2,6 +2,9 @@ package common
 
 import (
 	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"io"
 	"os"
 	"testing"
 
@@ -10,7 +13,6 @@ import (
 	builderSpec "github.com/attestantio/go-builder-client/spec"
 	"github.com/attestantio/go-eth2-client/spec"
 	"github.com/ethereum/go-ethereum/common/hexutil"
-	"github.com/goccy/go-json"
 	"github.com/stretchr/testify/require"
 )
 
@@ -151,7 +153,7 @@ func TestSSZGetHeaderResponse(t *testing.T) {
 	}
 }
 
-func BenchmarkDecoding(b *testing.B) {
+func BenchmarkDecodingHeader(b *testing.B) {
 	jsonBytes, err := os.ReadFile("../testdata/getHeaderResponseCapella_Mainnet.json")
 	require.NoError(b, err)
 
@@ -190,6 +192,45 @@ func BenchmarkDecoding(b *testing.B) {
 		for range b.N {
 			err = payload.Deneb.UnmarshalSSZ(sszBytes)
 			require.NoError(b, err)
+		}
+	})
+}
+
+func loadGzippedBytesForBench(b *testing.B, filename string) []byte {
+	b.Helper()
+	fi, err := os.Open(filename)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer fi.Close()
+
+	fz, err := gzip.NewReader(fi)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer fz.Close()
+
+	val, err := io.ReadAll(fz)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return val
+}
+
+func BenchmarkDecodingPayload(b *testing.B) {
+	sszBytes := loadGzippedBytesForBench(b, "../testdata/submitBlockPayloadDeneb_Goerli.ssz.gz")
+	b.Logf("SSZ size: %d bytes (%.2f MB)", len(sszBytes), float64(len(sszBytes))/1024/1024)
+
+	b.Run("deneb_ssz", func(b *testing.B) {
+		b.ReportAllocs()
+		b.SetBytes(int64(len(sszBytes)))
+		for i := 0; i < b.N; i++ {
+			payload := new(VersionedSubmitBlockRequest)
+			err := payload.UnmarshalSSZ(sszBytes)
+			if err != nil {
+				b.Fatal(err)
+			}
+			_ = payload
 		}
 	})
 }
